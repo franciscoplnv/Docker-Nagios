@@ -1,0 +1,121 @@
+[English](README.md) | **Español**
+
+# Docker-Nagios
+
+Imagen de Docker con Nagios Core sobre Ubuntu 24.04 LTS, con NagiosGraph y NRPE.
+
+Es un fork de [JasonRivers/Docker-Nagios](https://github.com/JasonRivers/Docker-Nagios). El mérito de la imagen es
+de Jason Rivers y de quienes contribuyen a su proyecto; este fork sólo mantiene unos pocos cambios encima (ver
+[Diferencias con el original](#diferencias-con-el-original)) y publica el resultado como
+[`franciscolnv/nagios-plnv`](https://hub.docker.com/r/franciscolnv/nagios-plnv) en Docker Hub.
+
+| Producto | Versión |
+| -------- | ------- |
+| Nagios Core | 4.5.14 |
+| Nagios Plugins | 2.5 |
+| NRPE | 4.1.3 |
+| NCPA | 3.3.1 |
+| NSCA | 2.10.3 |
+| NagiosTV | 0.9.8 |
+
+## Diferencias con el original
+
+| Cambio | Por qué |
+| ------ | ------- |
+| Nagios Core 4.5.14 en vez de 4.5.12 | La última versión de Core, con arreglos de seguridad y estabilidad |
+| Se añade `libmariadb-dev-compat` a los paquetes de compilación | En Ubuntu 24.04 `libmariadb-dev` no trae `mysql_config`, y el `configure` de los plugins se salta `check_mysql` y `check_mysql_query` sin fallar (sólo deja un aviso). Con este paquete los dos se vuelven a compilar |
+| Postfix usa `NAGIOS_FQDN` como `myhostname` (y lo escribe en `/etc/hostname`) | El original usa el nombre del contenedor, un identificador aleatorio, que los servidores de correo rechazan o puntúan como spam en el `HELO` |
+| Etiquetas OCI en vez de `MAINTAINER` | `MAINTAINER` está obsoleto |
+| Se quitan los ficheros `.swp` que trae el original | Son ficheros temporales de vim |
+
+## Etiquetas
+
+| Etiqueta | Contenido |
+| -------- | --------- |
+| `v2` | Nagios Core 4.5.14 sobre Ubuntu 24.04 |
+| `v1` | Nagios Core 4.4.8 sobre Ubuntu 20.04 (el original de noviembre de 2022). Sólo para volver atrás: Ubuntu 20.04 ya no tiene soporte estándar |
+
+## Configuración
+
+La configuración de Nagios está en `/opt/nagios/etc`.
+La de NagiosGraph, en `/opt/nagiosgraph/etc`.
+
+## Instalación
+
+```sh
+docker pull franciscolnv/nagios-plnv:v2
+```
+
+## Arranque
+
+Con la configuración de ejemplo:
+
+```sh
+docker run --name nagios4 -p 0.0.0.0:8080:80 franciscolnv/nagios-plnv:v2
+```
+
+O con la configuración y los datos fuera del contenedor:
+
+```sh
+docker run --name nagios4  \
+  -v /ruta-a-nagios/etc/:/opt/nagios/etc/ \
+  -v /ruta-a-nagios/var:/opt/nagios/var/ \
+  -v /ruta-a-plugins-propios:/opt/Custom-Nagios-Plugins \
+  -v /ruta-a-nagiosgraph-var:/opt/nagiosgraph/var \
+  -v /ruta-a-nagiosgraph-etc:/opt/nagiosgraph/etc \
+  -p 0.0.0.0:8080:80 franciscolnv/nagios-plnv:v2
+```
+
+Los plugins propios van en `/opt/Custom-Nagios-Plugins`, y hay que referenciarlos con esa ruta en la
+configuración. Un plugin que se ponga en cualquier otro sitio que no sea un volumen se pierde al recrear el
+contenedor.
+
+Variables de entorno para ajustar el contenedor:
+
+| Variable | Descripción |
+|--------|--------|
+| MAIL_RELAY_HOST | El `relayhost` de Postfix |
+| MAIL_INET_PROTOCOLS | El `inet_protocols` de Postfix |
+| NAGIOS_FQDN | El nombre completo del servidor en Postfix |
+| NAGIOS_TIMEZONE | La zona horaria |
+
+Conviene que el contenedor tenga acceso a redes IPv4 e IPv6.
+
+### Credenciales
+
+Las credenciales por defecto de la interfaz web son `nagiosadmin` / `nagios`. Cámbialas antes de publicar la
+interfaz.
+
+## Actualizar desde `v1`
+
+La configuración de los volúmenes se conserva, pero hay que comprobarla antes de cambiar:
+
+1. Validar la configuración actual con la imagen nueva, sin arrancar Nagios:
+   ```sh
+   docker run --rm --entrypoint /opt/nagios/bin/nagios \
+     -v /ruta-a-nagios/etc/:/opt/nagios/etc/ \
+     -v /ruta-a-plugins-propios:/opt/Custom-Nagios-Plugins \
+     franciscolnv/nagios-plnv:v2 -v /opt/nagios/etc/nagios.cfg
+   ```
+2. Comprobar que cada `command_line` apunta a un fichero que existe en la imagen nueva. Una configuración puede
+   validar y aun así llamar a un plugin que ya no está: Nagios sólo se entera al ejecutar el chequeo.
+3. Lo que se haya configurado dentro del contenedor y no esté en un volumen (por ejemplo el relay de Postfix) se
+   pierde al recrearlo y hay que volver a aplicarlo.
+
+## Mantener el fork al día
+
+```sh
+git remote add upstream https://github.com/JasonRivers/Docker-Nagios.git
+git fetch upstream
+git merge upstream/master
+```
+
+## Plugins adicionales
+
+* Nagios nrpe [<http://exchange.nagios.org/directory/Addons/Monitoring-Agents/NRPE--2D-Nagios-Remote-Plugin-Executor/details>]
+* Nagiosgraph [<http://exchange.nagios.org/directory/Addons/Graphing-and-Trending/nagiosgraph/details>]
+* JR-Nagios-Plugins - plugins de Jason Rivers [<https://github.com/JasonRivers/nagios-plugins>]
+* WL-Nagios-Plugins - plugins de William Leibzon [<https://github.com/willixix/WL-NagiosPlugins>]
+* JE-Nagios-Plugins - plugins de Justin Ellison [<https://github.com/justintime/nagios-plugins>]
+* DF-Nagios-Plugins - plugin para MSSQL de Dan Fruehauf [<https://github.com/danfruehauf/nagios-plugins>]
+* check-mqtt - plugin para MQTT de Jan-Piet Mens [<https://github.com/jpmens/check-mqtt.git>]
