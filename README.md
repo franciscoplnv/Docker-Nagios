@@ -103,6 +103,35 @@ The configuration in the volumes is kept, but check it before switching:
    and still call a plugin that is no longer there: Nagios only notices when the check runs.
 3. Anything configured inside the container and not in a volume (for example Postfix relay settings) is lost
    when the container is recreated and has to be applied again.
+4. **The `nagios` user has a different uid/gid in each image** (`999:1000` in `v1`, `997:1001` in `v2`), so the
+   files already in the volumes belong to the wrong user and Nagios does not start (`qh: Failed to init socket
+   ... Permission denied`, `Unable to write to check_result_path`). Compare them with
+   `docker run --rm --entrypoint id franciscolnv/nagios-plnv:v1 nagios` (and `:v2`), and after the switch fix
+   them inside the new container:
+   ```sh
+   docker exec nagios sh -c 'find /opt/nagios/var /opt/nagios/etc -uid 999 -exec chown -h nagios {} + ;
+                             find /opt/nagios/var /opt/nagios/etc -gid 1000 -exec chgrp -h nagios {} +'
+   docker exec nagios sv restart nagios
+   ```
+   Going back to `v1` needs the opposite change. A reverse proxy in front of Nagios may also keep the old
+   container's IP: reload it.
+5. **Stale recoveries.** Nagios 4.5 sends a recovery notification on the first OK check of every host or service
+   that is OK but still has `current_notification_number` above 0 in `retention.dat`. Older versions could leave
+   those behind (problems that recovered as `SOFT`), sometimes for months, so the first start can send hundreds of
+   "OK" notifications. Before starting `v2` for the first time, with Nagios stopped, reset them in a copy of the
+   retention file:
+   ```sh
+   cp retention.dat retention.dat.bak
+   awk '
+   /^(host|service) \{$/ { inb = 1; buf = ""; ok = 0 }
+   inb { buf = buf $0 "\n"
+         if ($0 ~ /^[ \t]*current_state=0$/) ok = 1
+         if ($0 == "}") { if (ok) gsub(/current_notification_number=[0-9]+/, "current_notification_number=0", buf); printf "%s", buf; inb = 0 }
+         next }
+   { print }' retention.dat.bak > retention.dat
+   diff retention.dat.bak retention.dat | grep -c '^>'    # how many were reset
+   ```
+   Only hosts and services in OK are touched: open problems keep notifying as before.
 
 ## Publishing to Docker Hub
 

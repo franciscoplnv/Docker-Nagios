@@ -103,6 +103,35 @@ La configuración de los volúmenes se conserva, pero hay que comprobarla antes 
    validar y aun así llamar a un plugin que ya no está: Nagios sólo se entera al ejecutar el chequeo.
 3. Lo que se haya configurado dentro del contenedor y no esté en un volumen (por ejemplo el relay de Postfix) se
    pierde al recrearlo y hay que volver a aplicarlo.
+4. **El usuario `nagios` tiene distinto uid/gid en cada imagen** (`999:1000` en `v1`, `997:1001` en `v2`): los
+   ficheros que ya están en los volúmenes quedan de otro usuario y Nagios no arranca (`qh: Failed to init socket
+   ... Permission denied`, `Unable to write to check_result_path`). Se comparan con
+   `docker run --rm --entrypoint id franciscolnv/nagios-plnv:v1 nagios` (y `:v2`), y después del cambio se
+   arreglan dentro del contenedor nuevo:
+   ```sh
+   docker exec nagios sh -c 'find /opt/nagios/var /opt/nagios/etc -uid 999 -exec chown -h nagios {} + ;
+                             find /opt/nagios/var /opt/nagios/etc -gid 1000 -exec chgrp -h nagios {} +'
+   docker exec nagios sv restart nagios
+   ```
+   Para volver a `v1` hay que hacer el cambio contrario. Un proxy inverso delante de Nagios puede quedarse además
+   con la IP del contenedor viejo: hay que recargarlo.
+5. **Recuperaciones atrasadas.** Nagios 4.5 manda el aviso de recuperación en el primer chequeo en OK de todo host
+   o servicio que esté en OK pero tenga `current_notification_number` mayor que 0 en `retention.dat`. Las
+   versiones anteriores podían dejar esos restos (problemas que se recuperaron como `SOFT`), a veces durante
+   meses, así que el primer arranque puede mandar cientos de avisos «OK». Antes de arrancar `v2` por primera vez,
+   con Nagios parado, se ponen a cero sobre una copia del fichero:
+   ```sh
+   cp retention.dat retention.dat.bak
+   awk '
+   /^(host|service) \{$/ { inb = 1; buf = ""; ok = 0 }
+   inb { buf = buf $0 "\n"
+         if ($0 ~ /^[ \t]*current_state=0$/) ok = 1
+         if ($0 == "}") { if (ok) gsub(/current_notification_number=[0-9]+/, "current_notification_number=0", buf); printf "%s", buf; inb = 0 }
+         next }
+   { print }' retention.dat.bak > retention.dat
+   diff retention.dat.bak retention.dat | grep -c '^>'    # cuántos se han puesto a cero
+   ```
+   Solo se tocan los que están en OK: los problemas abiertos siguen avisando como antes.
 
 ## Publicar en Docker Hub
 
