@@ -112,9 +112,13 @@ producción) y la sube. Se ejecuta **sólo** al subir una etiqueta de git que em
 pestaña Actions; un push normal a una rama no publica nada.
 
 ```sh
-git tag v2
-git push origin v2      # publica :v2, :<versión de Nagios> y :latest
+git tag -a v2 -m "v2"
+git push origin refs/tags/v2   # publica :v2, :<versión de Nagios> y :latest
 ```
+
+Se usa `refs/tags/...` porque, mientras exista una rama con el mismo nombre, `git push origin v2` es ambiguo y falla.
+
+Para volver a publicar con una etiqueta que ya existe, lanza el workflow a mano desde la pestaña Actions.
 
 Necesita dos secretos del repositorio: `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN` (un token de acceso personal de
 Docker Hub con permiso Read & Write).

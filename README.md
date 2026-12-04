@@ -112,9 +112,13 @@ pushes it. It runs **only** when a git tag starting with `v` is pushed, or by ha
 normal branch push publishes nothing.
 
 ```sh
-git tag v2
-git push origin v2      # publishes :v2, :<nagios version> and :latest
+git tag -a v2 -m "v2"
+git push origin refs/tags/v2   # publishes :v2, :<nagios version> and :latest
 ```
+
+Use `refs/tags/...`: while a branch with the same name exists, `git push origin v2` is ambiguous and fails.
+
+To publish again under a tag that already exists, run the workflow by hand from the Actions tab.
 
 It needs two repository secrets: `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub personal access
 token with Read & Write permission).
