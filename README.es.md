@@ -33,6 +33,8 @@ de Jason Rivers y de quienes contribuyen a su proyecto; este fork sólo mantiene
 | Etiqueta | Contenido |
 | -------- | --------- |
 | `v2` | Nagios Core 4.5.14 sobre Ubuntu 24.04 |
+| `4.5.14` | La misma imagen que `v2`, con el nombre de la versión exacta de Nagios |
+| `latest` | La última publicada |
 | `v1` | Nagios Core 4.4.8 sobre Ubuntu 20.04 (el original de noviembre de 2022). Sólo para volver atrás: Ubuntu 20.04 ya no tiene soporte estándar |
 
 ## Configuración
@@ -101,6 +103,21 @@ La configuración de los volúmenes se conserva, pero hay que comprobarla antes 
    validar y aun así llamar a un plugin que ya no está: Nagios sólo se entera al ejecutar el chequeo.
 3. Lo que se haya configurado dentro del contenedor y no esté en un volumen (por ejemplo el relay de Postfix) se
    pierde al recrearlo y hay que volver a aplicarlo.
+
+## Publicar en Docker Hub
+
+El workflow [`.github/workflows/docker-hub.yml`](.github/workflows/docker-hub.yml) construye la imagen, la prueba
+(la configuración de ejemplo tiene que validar con 0 errores y tienen que existir los plugins que se usan en
+producción) y la sube. Se ejecuta **sólo** al subir una etiqueta de git que empiece por `v`, o a mano desde la
+pestaña Actions; un push normal a una rama no publica nada.
+
+```sh
+git tag v2
+git push origin v2      # publica :v2, :<versión de Nagios> y :latest
+```
+
+Necesita dos secretos del repositorio: `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN` (un token de acceso personal de
+Docker Hub con permiso Read & Write).
 
 ## Mantener el fork al día
 

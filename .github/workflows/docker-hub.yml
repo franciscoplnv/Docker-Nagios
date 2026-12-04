@@ -1,0 +1,90 @@
+# Construye la imagen y la publica en Docker Hub (franciscolnv/nagios-plnv).
+#
+# Se publica SOLO al subir una etiqueta de git que empiece por "v" (v2, v2.1...) o a mano desde la
+# pestaña Actions. Un push normal a una rama no publica nada: así no se pisa una imagen en uso por error.
+#
+# Etiquetas que se suben a Docker Hub, para la etiqueta de git v2 y Nagios 4.5.14:
+#   franciscolnv/nagios-plnv:v2       la que se usa en el docker-compose
+#   franciscolnv/nagios-plnv:4.5.14   la versión exacta de Nagios
+#   franciscolnv/nagios-plnv:latest   la última publicada
+#
+# Antes de subir, prueba la imagen: la configuración de ejemplo valida con 0 errores y existen los
+# plugins que usa la configuración real (check_mysql faltaba en Ubuntu 24.04 sin libmariadb-dev-compat).
+#
+# Secretos del repositorio (Settings > Secrets and variables > Actions):
+#   DOCKERHUB_USERNAME  usuario de Docker Hub
+#   DOCKERHUB_TOKEN     token de acceso personal de Docker Hub, con permiso Read & Write
+name: Docker Hub
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      etiqueta:
+        description: 'Etiqueta principal de la imagen (por ejemplo v2)'
+        required: true
+        default: 'v2'
+
+env:
+  IMAGEN: franciscolnv/nagios-plnv
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Etiquetas
+        id: et
+        run: |
+          set -eu
+          ETQ="${{ github.event.inputs.etiqueta }}"
+          [ -n "$ETQ" ] || ETQ="${GITHUB_REF_NAME}"
+          NAGIOS=$(sed -n 's/^ENV NAGIOS_BRANCH[[:space:]]*nagios-//p' Dockerfile)
+          [ -n "$NAGIOS" ] || { echo "No encuentro NAGIOS_BRANCH en el Dockerfile"; exit 1; }
+          echo "etiqueta=$ETQ"   >> "$GITHUB_OUTPUT"
+          echo "nagios=$NAGIOS"  >> "$GITHUB_OUTPUT"
+          echo "Imagen: $IMAGEN:$ETQ, $IMAGEN:$NAGIOS, $IMAGEN:latest"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construir (sin subir)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGEN }}:prueba
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Probar la imagen
+        run: |
+          set -eu
+          docker run --rm --entrypoint /bin/sh "$IMAGEN:prueba" -c '
+            set -eu
+            /opt/nagios/bin/nagios -v /opt/nagios/etc/nagios.cfg > /tmp/v.txt || { cat /tmp/v.txt; exit 1; }
+            grep -E "^Nagios Core|Total (Warnings|Errors)" /tmp/v.txt
+            grep -q "Total Errors:   0" /tmp/v.txt
+            for p in check_mysql check_nrpe check_http check_ssh check_smtp check_imap check_ping check_disk; do
+              [ -x /opt/nagios/libexec/$p ] || { echo "FALTA el plugin $p"; exit 1; }
+            done
+            echo "plugins: $(ls /opt/nagios/libexec | wc -l)"
+            php -v | head -1
+          '
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Subir a Docker Hub
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGEN }}:${{ steps.et.outputs.etiqueta }}
+            ${{ env.IMAGEN }}:${{ steps.et.outputs.nagios }}
+            ${{ env.IMAGEN }}:latest
+          cache-from: type=gha

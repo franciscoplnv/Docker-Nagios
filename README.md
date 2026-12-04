@@ -33,6 +33,8 @@ the image goes to Jason Rivers and its contributors; this fork only keeps a few 
 | Tag | Content |
 | --- | ------- |
 | `v2` | Nagios Core 4.5.14 on Ubuntu 24.04 |
+| `4.5.14` | Same image as `v2`, named after the exact Nagios version |
+| `latest` | The last published image |
 | `v1` | Nagios Core 4.4.8 on Ubuntu 20.04 (upstream as of November 2022). Kept for rollback only: Ubuntu 20.04 is out of standard support |
 
 ## Configurations
@@ -101,6 +103,21 @@ The configuration in the volumes is kept, but check it before switching:
    and still call a plugin that is no longer there: Nagios only notices when the check runs.
 3. Anything configured inside the container and not in a volume (for example Postfix relay settings) is lost
    when the container is recreated and has to be applied again.
+
+## Publishing to Docker Hub
+
+The workflow [`.github/workflows/docker-hub.yml`](.github/workflows/docker-hub.yml) builds the image, tests it
+(the sample configuration must validate with 0 errors and the plugins used in production must exist) and
+pushes it. It runs **only** when a git tag starting with `v` is pushed, or by hand from the Actions tab; a
+normal branch push publishes nothing.
+
+```sh
+git tag v2
+git push origin v2      # publishes :v2, :<nagios version> and :latest
+```
+
+It needs two repository secrets: `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub personal access
+token with Read & Write permission).
 
 ## Keeping the fork up to date
 
