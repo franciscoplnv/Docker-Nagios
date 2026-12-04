@@ -116,20 +116,26 @@ The configuration in the volumes is kept, but check it before switching:
    Going back to `v1` needs the opposite change. A reverse proxy in front of Nagios may also keep the old
    container's IP: reload it.
 5. **Stale recoveries.** Nagios 4.5 sends a recovery notification on the first OK check of every host or service
-   that is OK but still has `current_notification_number` above 0 in `retention.dat`. Older versions could leave
-   those behind (problems that recovered as `SOFT`), sometimes for months, so the first start can send hundreds of
-   "OK" notifications. Before starting `v2` for the first time, with Nagios stopped, reset them in a copy of the
-   retention file:
+   that is OK but is still marked as notified in `retention.dat`: `current_notification_number` above 0 **or** any
+   `notified_on_*=1` (`notified_on_critical`, `_warning`, `_unknown`, `_down`, `_unreachable`). Resetting only the
+   counter is not enough. Older versions could leave those behind (problems that recovered as `SOFT`), sometimes
+   for months, so the first start can send hundreds of "OK" notifications. Before starting `v2` for the first
+   time, with Nagios stopped, reset both in a copy of the retention file:
    ```sh
    cp retention.dat retention.dat.bak
    awk '
-   /^(host|service) \{$/ { inb = 1; buf = ""; ok = 0 }
-   inb { buf = buf $0 "\n"
+   /^(host|service) \{$/ { inb = 1; n = 0; ok = 0 }
+   inb { L[++n] = $0
          if ($0 ~ /^[ \t]*current_state=0$/) ok = 1
-         if ($0 == "}") { if (ok) gsub(/current_notification_number=[0-9]+/, "current_notification_number=0", buf); printf "%s", buf; inb = 0 }
+         if ($0 == "}") {
+           for (i = 1; i <= n; i++) { l = L[i]
+             if (ok && l ~ /^[ \t]*current_notification_number=[0-9]+$/) sub(/=[0-9]+$/, "=0", l)
+             else if (ok && l ~ /^[ \t]*notified_on_[a-z]+=1$/) sub(/=1$/, "=0", l)
+             print l }
+           inb = 0 }
          next }
    { print }' retention.dat.bak > retention.dat
-   diff retention.dat.bak retention.dat | grep -c '^>'    # how many were reset
+   diff retention.dat.bak retention.dat | grep '^>' | sort | uniq -c    # what was reset
    ```
    Only hosts and services in OK are touched: open problems keep notifying as before.
 

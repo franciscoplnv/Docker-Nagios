@@ -116,20 +116,27 @@ La configuración de los volúmenes se conserva, pero hay que comprobarla antes 
    Para volver a `v1` hay que hacer el cambio contrario. Un proxy inverso delante de Nagios puede quedarse además
    con la IP del contenedor viejo: hay que recargarlo.
 5. **Recuperaciones atrasadas.** Nagios 4.5 manda el aviso de recuperación en el primer chequeo en OK de todo host
-   o servicio que esté en OK pero tenga `current_notification_number` mayor que 0 en `retention.dat`. Las
-   versiones anteriores podían dejar esos restos (problemas que se recuperaron como `SOFT`), a veces durante
-   meses, así que el primer arranque puede mandar cientos de avisos «OK». Antes de arrancar `v2` por primera vez,
-   con Nagios parado, se ponen a cero sobre una copia del fichero:
+   o servicio que esté en OK pero siga marcado como avisado en `retention.dat`: `current_notification_number`
+   mayor que 0 **o** alguna `notified_on_*=1` (`notified_on_critical`, `_warning`, `_unknown`, `_down`,
+   `_unreachable`). Poner a cero solo el contador no basta. Las versiones anteriores podían dejar esos restos
+   (problemas que se recuperaron como `SOFT`), a veces durante meses, así que el primer arranque puede mandar
+   cientos de avisos «OK». Antes de arrancar `v2` por primera vez, con Nagios parado, se ponen a cero las dos
+   cosas sobre una copia del fichero:
    ```sh
    cp retention.dat retention.dat.bak
    awk '
-   /^(host|service) \{$/ { inb = 1; buf = ""; ok = 0 }
-   inb { buf = buf $0 "\n"
+   /^(host|service) \{$/ { inb = 1; n = 0; ok = 0 }
+   inb { L[++n] = $0
          if ($0 ~ /^[ \t]*current_state=0$/) ok = 1
-         if ($0 == "}") { if (ok) gsub(/current_notification_number=[0-9]+/, "current_notification_number=0", buf); printf "%s", buf; inb = 0 }
+         if ($0 == "}") {
+           for (i = 1; i <= n; i++) { l = L[i]
+             if (ok && l ~ /^[ \t]*current_notification_number=[0-9]+$/) sub(/=[0-9]+$/, "=0", l)
+             else if (ok && l ~ /^[ \t]*notified_on_[a-z]+=1$/) sub(/=1$/, "=0", l)
+             print l }
+           inb = 0 }
          next }
    { print }' retention.dat.bak > retention.dat
-   diff retention.dat.bak retention.dat | grep -c '^>'    # cuántos se han puesto a cero
+   diff retention.dat.bak retention.dat | grep '^>' | sort | uniq -c    # lo que se ha puesto a cero
    ```
    Solo se tocan los que están en OK: los problemas abiertos siguen avisando como antes.
 
